@@ -70,6 +70,90 @@ function inferPurpose(name: string): string {
   return 'Technology & Other';
 }
 
+export async function detectCurrentLocation(): Promise<{ lat: number; lon: number; altM: number; label: string }> {
+  if (typeof navigator !== 'undefined' && navigator.geolocation) {
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 5000,
+          maximumAge: 300_000,
+        });
+      });
+      return {
+        lat: Number(pos.coords.latitude.toFixed(4)),
+        lon: Number(pos.coords.longitude.toFixed(4)),
+        altM: Math.round(pos.coords.altitude ?? 100),
+        label: 'Current Location',
+      };
+    } catch {
+      // Fall back to approximate IP geolocation when browser/OS location is blocked or unavailable
+    }
+  }
+
+  const endpoints: { url: string; parse: (d: Record<string, unknown>) => { lat: number; lon: number; label: string } | null }[] = [
+    {
+      url: 'https://get.geojs.io/v1/ip/geo.json',
+      parse: (d) => {
+        const lat = Number(d.latitude);
+        const lon = Number(d.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        const city = typeof d.city === 'string' ? d.city : '';
+        const region = typeof d.region === 'string' ? d.region : '';
+        return { lat, lon, label: city ? `${city}${region ? `, ${region}` : ''} (IP)` : 'Current Location (IP)' };
+      },
+    },
+    {
+      url: 'https://ipapi.co/json/',
+      parse: (d) => {
+        const lat = Number(d.latitude);
+        const lon = Number(d.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        const city = typeof d.city === 'string' ? d.city : '';
+        const region = typeof d.region_code === 'string' ? d.region_code : '';
+        return { lat, lon, label: city ? `${city}${region ? `, ${region}` : ''} (IP)` : 'Current Location (IP)' };
+      },
+    },
+    {
+      url: 'https://ipwho.is/',
+      parse: (d) => {
+        if (d.success === false) return null;
+        const lat = Number(d.latitude);
+        const lon = Number(d.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        const city = typeof d.city === 'string' ? d.city : '';
+        const region = typeof d.region_code === 'string' ? d.region_code : '';
+        return { lat, lon, label: city ? `${city}${region ? `, ${region}` : ''} (IP)` : 'Current Location (IP)' };
+      },
+    },
+  ];
+
+  for (const ep of endpoints) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch(ep.url, { signal: controller.signal });
+      if (res.ok) {
+        const data = (await res.json()) as Record<string, unknown>;
+        const parsed = ep.parse(data);
+        if (parsed) {
+          return {
+            lat: Number(parsed.lat.toFixed(4)),
+            lon: Number(parsed.lon.toFixed(4)),
+            altM: 100,
+            label: parsed.label,
+          };
+        }
+      }
+    } catch {
+      // Try next IP geolocation provider
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+  throw new Error('Location unavailable');
+}
+
 export function convertLegacyOmmToIsroObject(rec: OmmRecord): IsroObject {
   const motion = Number(rec.MEAN_MOTION);
   const periodMin = motion > 0 ? Math.round((1440 / motion) * 10) / 10 : null;

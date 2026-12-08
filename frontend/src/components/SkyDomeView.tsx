@@ -1,5 +1,6 @@
+import { useMemo, useState } from 'react';
 import { Crosshair, LocateFixed, Radio } from 'lucide-react';
-import { INDIA_GROUND_STATIONS } from '../isroData';
+import { detectCurrentLocation, INDIA_GROUND_STATIONS } from '../isroData';
 import type { IsroObject, OverheadObject } from '../types';
 
 interface Props {
@@ -47,24 +48,48 @@ export default function SkyDomeView({
   onSelectObject,
   simTime,
 }: Props) {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [geoStatus, setGeoStatus] = useState<string | null>(null);
+
   const size = 440;
   const cx = size / 2;
   const cy = size / 2;
   const R = 176;
 
-  const requestGeo = () => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition((pos) => {
-      onObserverChange({
-        lat: Number(pos.coords.latitude.toFixed(4)),
-        lon: Number(pos.coords.longitude.toFixed(4)),
-        altM: Math.round(pos.coords.altitude ?? 100),
-        label: 'Current Location',
-      });
-    });
+  const requestGeo = async () => {
+    setGeoStatus('Locating…');
+    try {
+      const loc = await detectCurrentLocation();
+      setGeoStatus(null);
+      onObserverChange(loc);
+    } catch {
+      setGeoStatus('Location unavailable. Select a preset city.');
+    }
   };
 
   const aboveMask = overheadAll.filter((o) => o.elevationDeg >= 10);
+
+  const plotted = useMemo(() => {
+    const placedLabels: { x: number; y: number }[] = [];
+    return overheadAll.map((item) => {
+      const pt = polarToXY(item.azimuthDeg, item.elevationDeg, R, cx, cy);
+      const isSel = item.obj.noradId === selectedNoradId;
+      const isHov = item.obj.id === hoveredId;
+      let showLabel = isSel || isHov;
+      if (!showLabel && item.elevationDeg >= 20 && placedLabels.length < 6) {
+        const tooClose = placedLabels.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 42);
+        if (!tooClose) showLabel = true;
+      }
+      if (showLabel) placedLabels.push(pt);
+      return { item, pt, isSel, isHov, showLabel };
+    });
+  }, [overheadAll, selectedNoradId, hoveredId, R, cx, cy]);
+
+  const activeItem = useMemo(() => {
+    if (hoveredId) return overheadAll.find((o) => o.obj.id === hoveredId) ?? null;
+    if (selectedNoradId) return overheadAll.find((o) => o.obj.noradId === selectedNoradId) ?? null;
+    return null;
+  }, [hoveredId, selectedNoradId, overheadAll]);
 
   return (
     <section className="sky-stage" aria-label="Polar sky dome overhead radar">
@@ -88,8 +113,9 @@ export default function SkyDomeView({
                 {st.city.split(',')[0]}
               </button>
             ))}
-            <button onClick={requestGeo} title="Use browser GPS"><LocateFixed size={11} /> GPS</button>
+            <button className={observer.label.includes('Location') || observer.label.includes('(IP)') ? 'active' : ''} onClick={requestGeo} title="Use current location"><LocateFixed size={11} /> GPS</button>
           </div>
+          {geoStatus && <div className="geo-status">{geoStatus}</div>}
 
           <div className="sky-svg-wrap">
             <svg viewBox={`0 0 ${size} ${size}`} className="sky-svg" role="img" aria-label="Azimuth and elevation sky plot">
@@ -133,22 +159,23 @@ export default function SkyDomeView({
 
               <circle cx={cx} cy={cy} r="2.5" fill="#94a3b8" />
 
-              {overheadAll.map((item) => {
-                const pt = polarToXY(item.azimuthDeg, item.elevationDeg, R, cx, cy);
-                const isSel = item.obj.noradId === selectedNoradId;
+              {plotted.map(({ item, pt, isSel, isHov, showLabel }) => {
                 const dim = item.elevationDeg < 10;
-                const fill = isSel ? '#ffffff' : colorForOrbit(item.obj.orbitClass);
+                const fill = isSel || isHov ? '#ffffff' : colorForOrbit(item.obj.orbitClass);
                 return (
                   <g
                     key={item.obj.id}
                     className="sky-sat-node"
                     onClick={() => onSelectObject(item.obj)}
-                    style={{ cursor: 'pointer', opacity: dim && !isSel ? 0.45 : 1 }}
+                    onMouseEnter={() => setHoveredId(item.obj.id)}
+                    onMouseLeave={() => setHoveredId((prev) => (prev === item.obj.id ? null : prev))}
+                    style={{ cursor: 'pointer', opacity: dim && !isSel && !isHov ? 0.45 : 1 }}
                   >
-                    {isSel && <circle cx={pt.x} cy={pt.y} r="9" fill="none" stroke="#ffffff" strokeWidth="1.5" />}
-                    <circle cx={pt.x} cy={pt.y} r={isSel ? 5 : 3.8} fill={fill} />
-                    {(isSel || item.elevationDeg >= 22) && (
-                      <text x={pt.x + 7} y={pt.y + 3} fill={isSel ? '#ffffff' : '#cbd5e1'} fontSize="10" fontWeight={isSel ? '700' : '500'}>
+                    <title>{`${item.obj.name} · ${item.elevationDeg.toFixed(1)}° el · ${item.azimuthDeg.toFixed(0)}° az · ${item.rangeKm.toFixed(0)} km`}</title>
+                    {(isSel || isHov) && <circle cx={pt.x} cy={pt.y} r="9" fill="none" stroke="#ffffff" strokeWidth="1.5" />}
+                    <circle cx={pt.x} cy={pt.y} r={isSel || isHov ? 5.2 : 3.8} fill={fill} />
+                    {showLabel && (
+                      <text x={pt.x + 8} y={pt.y + 3} fill={isSel || isHov ? '#ffffff' : '#cbd5e1'} fontSize="10" fontWeight={isSel || isHov ? '700' : '500'}>
                         {item.obj.name}
                       </text>
                     )}
@@ -157,6 +184,13 @@ export default function SkyDomeView({
               })}
             </svg>
           </div>
+
+          {activeItem && (
+            <div className="sky-active-pill">
+              <strong>{activeItem.obj.name}</strong>
+              <span>{activeItem.elevationDeg.toFixed(1)}° el · {activeItem.azimuthDeg.toFixed(0)}° az · {activeItem.rangeKm.toFixed(0)} km</span>
+            </div>
+          )}
 
           <div className="sky-legend">
             <span><i style={{ background: '#38bdf8' }} /> LEO</span>

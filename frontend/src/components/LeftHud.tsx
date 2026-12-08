@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, Bell, BellRing, ChevronDown, ChevronUp, Crosshair, GitCompareArrows, History, LocateFixed, Search, Sparkles, Star, X } from 'lucide-react';
-import { INDIA_GROUND_STATIONS, pickMilestoneForDate, pickSatelliteOfTheDay } from '../isroData';
+import { detectCurrentLocation, INDIA_GROUND_STATIONS, pickMilestoneForDate, pickSatelliteOfTheDay } from '../isroData';
 import { missionProfile } from '../missionProfiles';
 import { computeDistanceKm, computeFootprintRadiusKm, type PassPrediction } from '../orbit';
 import type { IsroObject, OverheadObject, SatellitePosition } from '../types';
@@ -73,27 +73,15 @@ export default function LeftHud({
   const milestone = useMemo(() => pickMilestoneForDate(simTime), [simTime]);
   const profile = selectedObj ? missionProfile(selectedObj.name) : undefined;
 
-  const requestGeo = () => {
-    if (!navigator.geolocation) {
-      setGeoStatus('Geolocation unavailable in this browser.');
-      return;
-    }
+  const requestGeo = async () => {
     setGeoStatus('Locating…');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setGeoStatus(null);
-        onObserverChange({
-          lat: Number(pos.coords.latitude.toFixed(4)),
-          lon: Number(pos.coords.longitude.toFixed(4)),
-          altM: Math.round(pos.coords.altitude ?? 100),
-          label: 'Current Location',
-        });
-      },
-      () => {
-        setGeoStatus('Location permission denied or unavailable.');
-      },
-      { timeout: 8000 },
-    );
+    try {
+      const loc = await detectCurrentLocation();
+      setGeoStatus(null);
+      onObserverChange(loc);
+    } catch {
+      setGeoStatus('Location unavailable. Select a preset city.');
+    }
   };
 
   const footprintKm = selectedPos ? computeFootprintRadiusKm(selectedPos.altitudeKm, 10) : null;
