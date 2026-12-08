@@ -254,6 +254,44 @@ export function computeOverheadObjects(
   return results.sort((a, b) => b.elevationDeg - a.elevationDeg);
 }
 
+export interface ConjunctionPair {
+  objA: IsroObject;
+  objB: IsroObject;
+  distanceKm: number;
+}
+
+export function findCloseApproaches(
+  objects: IsroObject[],
+  satrecMap: Map<number, SatRec>,
+  date: Date,
+  thresholdKm = 500,
+  maxResults = 4,
+): ConjunctionPair[] {
+  const vectors: { obj: IsroObject; x: number; y: number; z: number }[] = [];
+  for (const obj of objects) {
+    if (!obj.noradId) continue;
+    const satrec = satrecMap.get(obj.noradId);
+    if (!satrec) continue;
+    const state = propagate(satrec, date);
+    if (!state) continue;
+    const { x, y, z } = state.position;
+    if ([x, y, z].every(Number.isFinite)) vectors.push({ obj, x, y, z });
+  }
+
+  const pairs: ConjunctionPair[] = [];
+  for (let i = 0; i < vectors.length; i += 1) {
+    const a = vectors[i];
+    for (let j = i + 1; j < vectors.length; j += 1) {
+      const b = vectors[j];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+      if (dist <= thresholdKm) {
+        pairs.push({ objA: a.obj, objB: b.obj, distanceKm: dist });
+      }
+    }
+  }
+  return pairs.sort((p1, p2) => p1.distanceKm - p2.distanceKm).slice(0, maxResults);
+}
+
 export function getSunDirection(date: Date): [number, number, number] {
   const days = (date.getTime() - Date.UTC(2000, 0, 1, 12, 0, 0)) / 86_400_000;
   const meanLon = ((280.460 + 0.9856474 * days) % 360) * (Math.PI / 180);

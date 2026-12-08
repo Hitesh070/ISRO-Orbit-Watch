@@ -212,10 +212,23 @@ python scripts/refresh_india_catalog.py
 > The script automatically enforces CelesTrak's 2-hour rate-limiting policy and rejects malformed records.
 
 ### 5. Orbit Smoke Test
-To run the automated verification test on the bundled catalog:
+To run the automated verification tests on the bundled catalog, orbital engine, and API handlers:
 ```powershell
 npm run check:orbit
+npm test
+npm run build:web
 ```
+
+---
+
+## Web Platform, Serverless API & SDLC Docs
+
+- **Live Web App**: https://isro-orbit-watch.vercel.app
+- **Serverless API**: `/api/health`, `/api/satellites`, `/api/passes` (see [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md))
+- **Engineering Docs**:
+  - [PROJECT_PLAN.md](PROJECT_PLAN.md) & [TASKS.md](TASKS.md)
+  - [docs/SRS.md](docs/SRS.md) & [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+  - [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [CHANGELOG.md](CHANGELOG.md)
 
 ---
 

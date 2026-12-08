@@ -10,7 +10,7 @@ import DashboardPage from './pages/DashboardPage';
 import RecapPage from './pages/RecapPage';
 import CatalogPage from './pages/CatalogPage';
 import { convertLegacyOmmToIsroObject } from './isroData';
-import { calculatePosition, computeApsisFromOmm, computeOverheadObjects, makeSatRec, predictOrbitTrack, predictUpcomingPasses } from './orbit';
+import { calculatePosition, computeApsisFromOmm, computeOverheadObjects, findCloseApproaches, makeSatRec, predictOrbitTrack, predictUpcomingPasses } from './orbit';
 import type {
   AppRoute, ColorMode, DisplayOptions, IsroMeta, IsroObject,
   IsroRecap, ObjectKind, OmmRecord, OrbitClass, SubView,
@@ -167,13 +167,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(new Date());
-      if (playing && speed !== 1) {
-        setOffsetMs((prev) => prev + (speed - 1) * 1000);
+    if (!playing) return;
+    if (speed === 1) {
+      const timer = window.setInterval(() => setNow(new Date()), 1000);
+      return () => window.clearInterval(timer);
+    }
+
+    let rafId = 0;
+    let lastFrame = performance.now();
+    let lastEmit = lastFrame;
+    const step = (ts: number) => {
+      const dt = ts - lastFrame;
+      lastFrame = ts;
+      if (ts - lastEmit >= 33) {
+        const elapsed = ts - lastEmit;
+        lastEmit = ts;
+        setNow(new Date());
+        setOffsetMs((prev) => prev + (speed - 1) * elapsed);
+      } else if (dt > 100) {
+        setOffsetMs((prev) => prev + (speed - 1) * dt);
       }
-    }, 1000);
-    return () => window.clearInterval(timer);
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
   }, [playing, speed]);
 
   const simTime = useMemo(() => new Date(now.getTime() + offsetMs), [now, offsetMs]);
@@ -283,6 +300,10 @@ export default function App() {
       72,
     );
   }, [selectedObj, satrecByNorad, observer, simTime]);
+
+  const closeApproaches = useMemo(() => {
+    return findCloseApproaches(visibleInOrbit, satrecByNorad, simTime, 500, 4);
+  }, [visibleInOrbit, satrecByNorad, simTime]);
 
   const compareEntries = useMemo(() => {
     return compareIds
@@ -416,6 +437,8 @@ export default function App() {
             alertNoradIds={alertNoradIds}
             onTogglePassAlert={togglePassAlert}
             compareEntries={compareEntries}
+            closeApproaches={closeApproaches}
+            onComparePair={(idA, idB) => setCompareIds([idA, idB])}
             onToggleCompare={toggleCompare}
             onClearCompare={() => setCompareIds([])}
             onSelectObject={(obj) => {

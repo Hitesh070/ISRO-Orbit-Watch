@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowUpRight, Bell, BellRing, ChevronDown, ChevronUp, Crosshair, GitCompareArrows, History, LocateFixed, Search, Sparkles, Star, X } from 'lucide-react';
 import { detectCurrentLocation, INDIA_GROUND_STATIONS, pickMilestoneForDate, pickSatelliteOfTheDay } from '../isroData';
 import { missionProfile } from '../missionProfiles';
-import { computeDistanceKm, computeFootprintRadiusKm, type PassPrediction } from '../orbit';
+import { computeDistanceKm, computeFootprintRadiusKm, type ConjunctionPair, type PassPrediction } from '../orbit';
 import type { IsroObject, OverheadObject, SatellitePosition } from '../types';
 
 interface CompareEntry {
@@ -22,6 +22,8 @@ interface Props {
   alertNoradIds: Set<number>;
   onTogglePassAlert: (noradId: number) => void;
   compareEntries: CompareEntry[];
+  closeApproaches: ConjunctionPair[];
+  onComparePair: (idA: number, idB: number) => void;
   onToggleCompare: (noradId: number) => void;
   onClearCompare: () => void;
   onSelectObject: (obj: IsroObject) => void;
@@ -44,6 +46,8 @@ export default function LeftHud({
   alertNoradIds,
   onTogglePassAlert,
   compareEntries,
+  closeApproaches,
+  onComparePair,
   onToggleCompare,
   onClearCompare,
   onSelectObject,
@@ -55,11 +59,6 @@ export default function LeftHud({
 }: Props) {
   const [aboveOpen, setAboveOpen] = useState(false);
   const [geoStatus, setGeoStatus] = useState<string | null>(null);
-  const [imgHidden, setImgHidden] = useState(false);
-
-  useEffect(() => {
-    setImgHidden(false);
-  }, [selectedObj?.id]);
 
   const searchMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -264,11 +263,38 @@ export default function LeftHud({
             </div>
           )}
 
-          {profile?.image && !imgHidden && (
-            <div className="inspector-thumb">
-              <img src={profile.image} alt={selectedObj.name} onError={() => setImgHidden(true)} />
+          {profile && (
+            <div className="mission-crest">
+              <div>
+                <small>{profile.imageCredit ?? 'ISRO'} MISSION ARCHIVE</small>
+                <strong>{selectedObj.name}</strong>
+              </div>
+              <span>{profile.launchDate}</span>
             </div>
           )}
+        </div>
+      )}
+
+      {closeApproaches.length > 0 && (
+        <div className="hud-card conjunction-card">
+          <div className="compare-head">
+            <span><Sparkles size={13} className="amber-icon" /> Close Approaches (&lt;500 km)</span>
+          </div>
+          <div className="compare-grid">
+            {closeApproaches.map((pair) => (
+              <button
+                key={`${pair.objA.id}-${pair.objB.id}`}
+                className="compare-item"
+                onClick={() => {
+                  if (pair.objA.noradId && pair.objB.noradId) onComparePair(pair.objA.noradId, pair.objB.noradId);
+                }}
+                title="Click to compare this pair"
+              >
+                <strong>{pair.objA.name} ↔ {pair.objB.name}</strong>
+                <small>{pair.distanceKm.toFixed(1)} km separation</small>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
