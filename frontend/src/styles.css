@@ -161,7 +161,7 @@ a { color: inherit; text-decoration: none; }
 }
 .left-hud > * { pointer-events: auto; }
 
-.search-card { position: relative; padding: 6px 10px; }
+.search-card { position: relative; padding: 6px 10px; z-index: 40; }
 .search-input-wrap { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .search-input-wrap input {
   flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
@@ -436,7 +436,76 @@ a { color: inherit; text-decoration: none; }
 .pink-icon { color: var(--pink); }
 .muted-icon { color: var(--muted); }
 
+.geo-status { font-size: 11px; color: var(--amber); padding: 4px 0; }
+.inspector-actions button.alert-on { color: var(--cyan); }
+.inspector-actions button.compare-on { color: var(--green); }
+
+.passes-box { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.passes-title { display: flex; justify-content: space-between; align-items: center; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 6px; }
+.passes-list { display: flex; flex-direction: column; gap: 4px; }
+.pass-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; padding: 4px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.03); }
+.pass-row span { color: var(--muted); font-family: var(--mono); font-size: 10px; }
+.pass-row strong { color: var(--cyan); font-weight: 600; font-size: 11px; }
+
+.compare-card { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.compare-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 600; }
+.compare-head span { display: inline-flex; align-items: center; gap: 6px; }
+.compare-head button { background: none; border: 0; color: var(--muted); cursor: pointer; }
+.compare-grid { display: flex; flex-direction: column; gap: 4px; }
+.compare-item { text-align: left; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.03); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.compare-item:hover { border-color: var(--border-hi); }
+.compare-item strong { font-size: 11px; color: #fff; }
+.compare-item small { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+.compare-sep { font-size: 11px; color: var(--muted); padding-top: 4px; border-top: 1px solid var(--border); }
+.compare-sep strong { color: var(--green); font-family: var(--mono); }
+
+.alert-toast {
+  position: absolute; top: 82px; left: 50%; transform: translateX(-50%); z-index: 50;
+  display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px;
+  background: rgba(8, 25, 38, 0.94); border: 1px solid var(--cyan); color: #e2e8f0;
+  font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.alert-toast button { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+
+/* Sky Dome Radar View */
+.sky-stage {
+  position: relative; width: 100%; height: 100vh; overflow-y: auto;
+  padding: 116px 24px 86px; background: radial-gradient(circle at 35% 30%, #0b192c 0%, #05090f 75%);
+}
+.sky-layout { max-width: 1140px; margin: 0 auto; display: grid; grid-template-columns: minmax(340px, 480px) 1fr; gap: 18px; align-items: start; }
+.sky-radar-card, .sky-list-card { padding: 16px; }
+.sky-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+.sky-header h2 { margin: 2px 0 0; font-size: 18px; }
+.sky-time { font-family: var(--mono); font-size: 11px; color: var(--cyan); padding: 4px 8px; border-radius: 6px; background: rgba(56, 189, 248, 0.12); }
+.sky-presets { margin-bottom: 10px; }
+.sky-svg-wrap { display: flex; justify-content: center; padding: 4px 0; }
+.sky-svg { width: 100%; max-width: 420px; height: auto; }
+.sky-legend { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 11px; color: var(--muted); margin-top: 8px; }
+.sky-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.sky-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.sky-mask-note { margin-left: auto; font-size: 10px; }
+.sky-list-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.sky-list-head h3 { margin: 0; font-size: 15px; }
+.sky-list-head small { color: var(--muted); font-size: 11px; }
+.sky-table-wrap { max-height: 400px; overflow-y: auto; }
+.sky-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.sky-table th, .sky-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+.sky-table th { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+.sky-table tbody tr { cursor: pointer; }
+.sky-table tbody tr:hover, .sky-table tbody tr.selected { background: rgba(56, 189, 248, 0.12); }
+.orbit-pill { font-size: 10px; font-family: var(--mono); padding: 2px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); }
+.sky-foot { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 11px; color: var(--muted); }
+
+.mobile-filter-toggle {
+  display: none; position: absolute; top: 118px; right: 14px; z-index: 35;
+  align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px;
+  background: rgba(10, 16, 26, 0.92); border: 1px solid var(--border-hi); color: #fff; font-size: 12px; cursor: pointer;
+}
+
 @media (max-width: 900px) {
-  .left-hud { width: 245px; top: 96px; }
-  .right-hud { display: none; }
+  .left-hud { width: 245px; top: 118px; left: 12px; }
+  .mobile-filter-toggle { display: inline-flex; }
+  .right-hud { display: none; top: 158px; right: 12px; z-index: 34; }
+  .right-hud.mobile-open { display: flex; }
+  .sky-layout { grid-template-columns: 1fr; }
 }

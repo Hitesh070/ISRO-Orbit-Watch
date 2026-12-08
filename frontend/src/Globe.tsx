@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { INDIA_GROUND_STATIONS } from './isroData';
-import { altitudeToEarthRadii, EARTH_RADIUS_KM, getMoonDirection, getSunDirection } from './orbit';
-import type { ColorMode, DisplayOptions, IsroObject, SatellitePosition } from './types';
+import { altitudeToEarthRadii, computeFootprintRadiusKm, EARTH_RADIUS_KM, getMoonDirection, getSunDirection } from './orbit';
+import type { ColorMode, DisplayOptions, IsroObject, OverheadObject, SatellitePosition } from './types';
 
 interface Props {
   coords: Float32Array;
@@ -16,6 +16,8 @@ interface Props {
   displayOptions: DisplayOptions;
   simTime: Date;
   skyMode: boolean;
+  observer: { lat: number; lon: number; altM: number; label: string };
+  overhead: OverheadObject[];
   onSelect: (noradId: number) => void;
 }
 
@@ -59,6 +61,26 @@ function spherePoint(longitude: number, latitude: number, altitudeKm: number): T
   return new THREE.Vector3(radius * Math.cos(lat) * Math.cos(lon), radius * Math.sin(lat), -radius * Math.cos(lat) * Math.sin(lon));
 }
 
+function surfaceCirclePoints(lonDeg: number, latDeg: number, radiusKm: number, altKm = 8, segments = 64): THREE.Vector3[] {
+  const angularDist = Math.min(Math.PI * 0.48, radiusKm / EARTH_RADIUS_KM);
+  const lat1 = THREE.MathUtils.degToRad(latDeg);
+  const lon1 = THREE.MathUtils.degToRad(lonDeg);
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i <= segments; i += 1) {
+    const bearing = (i / segments) * Math.PI * 2;
+    const lat2 = Math.asin(
+      Math.sin(lat1) * Math.cos(angularDist) +
+      Math.cos(lat1) * Math.sin(angularDist) * Math.cos(bearing),
+    );
+    const lon2 = lon1 + Math.atan2(
+      Math.sin(bearing) * Math.sin(angularDist) * Math.cos(lat1),
+      Math.cos(angularDist) - Math.sin(lat1) * Math.sin(lat2),
+    );
+    pts.push(spherePoint(THREE.MathUtils.radToDeg(lon2), THREE.MathUtils.radToDeg(lat2), altKm));
+  }
+  return pts;
+}
+
 function makeStars(): THREE.Points {
   const count = 2400;
   const coordinates = new Float32Array(count * 3);
@@ -90,6 +112,8 @@ export default function Globe({
   displayOptions,
   simTime,
   skyMode,
+  observer,
+  overhead,
   onSelect,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -193,8 +217,18 @@ export default function Globe({
       const pin = new THREE.Mesh(stationPinGeo, new THREE.MeshBasicMaterial({ color: 0x34d399 }));
       pin.position.copy(spherePoint(st.longitude, st.latitude, 15));
       stationGroup.add(pin);
+      const ringPts = surfaceCirclePoints(st.longitude, st.latitude, 1750, 10, 48);
+      stationGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(ringPts),
+          new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.28 }),
+        ),
+      );
     }
     earthGroup.add(stationGroup);
+
+    const linkGroup = new THREE.Group();
+    earthGroup.add(linkGroup);
 
     const selectedGroup = new THREE.Group();
     earthGroup.add(selectedGroup);
@@ -234,7 +268,7 @@ export default function Globe({
 
     graphRef.current = {
       scene, earthGroup, earthMat, renderer, camera, controls,
-      swarmMesh, selectedGroup, stationGroup, sunGroup, moonMesh, sunLight,
+      swarmMesh, selectedGroup, stationGroup, linkGroup, sunGroup, moonMesh, sunLight,
     };
 
     return () => {
@@ -262,6 +296,7 @@ export default function Globe({
     if (!graph) return;
     graph.earthMat.emissive.setHex(displayOptions.showNightLights ? 0x362d1e : 0x05080d);
     graph.stationGroup.visible = displayOptions.showStations;
+    graph.linkGroup.visible = displayOptions.showStations;
     graph.sunGroup.visible = displayOptions.showSunMoon;
     graph.moonMesh.visible = displayOptions.showSunMoon;
 
@@ -330,6 +365,7 @@ export default function Globe({
 
     if (selectedPosition && Number.isFinite(selectedPosition.altitudeKm)) {
       const point = spherePoint(selectedPosition.longitude, selectedPosition.latitude, selectedPosition.altitudeKm);
+      const nadir = spherePoint(selectedPosition.longitude, selectedPosition.latitude, 6);
       const reticle = new THREE.Mesh(
         new THREE.RingGeometry(0.052, 0.068, 32),
         new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
@@ -337,6 +373,26 @@ export default function Globe({
       reticle.position.copy(point);
       reticle.lookAt(graph.camera.position);
       selectedGroup.add(reticle);
+
+      // Nadir drop line
+      selectedGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([point, nadir]),
+          new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 }),
+        ),
+      );
+
+      // Ground sensor footprint cone ring (10 deg elevation mask)
+      const footprintKm = computeFootprintRadiusKm(selectedPosition.altitudeKm, 10);
+      if (footprintKm > 20) {
+        const footprintPts = surfaceCirclePoints(selectedPosition.longitude, selectedPosition.latitude, footprintKm, 12, 64);
+        selectedGroup.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(footprintPts),
+            new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.52 }),
+          ),
+        );
+      }
     }
 
     if (displayOptions.showOrbitLines && orbitTrack.length > 1) {
@@ -349,6 +405,44 @@ export default function Globe({
       );
     }
   }, [selectedPosition, orbitTrack, displayOptions.showOrbitLines]);
+
+  // Active telemetry link beams from selected ground station to overhead satellites
+  useEffect(() => {
+    const graph = graphRef.current;
+    if (!graph) return;
+    const linkGroup: THREE.Group = graph.linkGroup;
+    while (linkGroup.children.length) {
+      const child = linkGroup.children[0];
+      linkGroup.remove(child);
+      if (child instanceof THREE.Line) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+    }
+    if (!displayOptions.showStations || overhead.length === 0) return;
+    const stationPt = spherePoint(observer.lon, observer.lat, observer.altM / 1000 + 12);
+    const idToIdx = new Map<number, number>();
+    for (let i = 0; i < ids.length; i += 1) idToIdx.set(ids[i], i);
+
+    const targets = overhead.slice(0, 6);
+    for (const item of targets) {
+      if (!item.obj.noradId) continue;
+      const idx = idToIdx.get(item.obj.noradId);
+      if (idx === undefined) continue;
+      const satPt = new THREE.Vector3(coords[idx * 3], coords[idx * 3 + 1], coords[idx * 3 + 2]);
+      const isSel = item.obj.noradId === selectedId;
+      linkGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([stationPt, satPt]),
+          new THREE.LineBasicMaterial({
+            color: isSel ? 0x22d3ee : 0x34d399,
+            transparent: true,
+            opacity: isSel ? 0.78 : 0.25,
+          }),
+        ),
+      );
+    }
+  }, [observer, overhead, coords, ids, selectedId, displayOptions.showStations]);
 
   useEffect(() => {
     const graph = graphRef.current;

@@ -5,18 +5,19 @@ import LeftHud from './components/LeftHud';
 import RightHud from './components/RightHud';
 import TimeBar from './components/TimeBar';
 import DeepSpaceScene from './components/DeepSpaceScene';
+import SkyDomeView from './components/SkyDomeView';
 import DashboardPage from './pages/DashboardPage';
 import RecapPage from './pages/RecapPage';
 import CatalogPage from './pages/CatalogPage';
 import { convertLegacyOmmToIsroObject } from './isroData';
-import { calculatePosition, computeOverheadObjects, makeSatRec, predictOrbitTrack } from './orbit';
+import { calculatePosition, computeApsisFromOmm, computeOverheadObjects, makeSatRec, predictOrbitTrack, predictUpcomingPasses } from './orbit';
 import type {
   AppRoute, ColorMode, DisplayOptions, IsroMeta, IsroObject,
   IsroRecap, ObjectKind, OmmRecord, OrbitClass, SubView,
 } from './types';
 
 const BUNDLED_ROOT = 'data';
-const PUBLIC_ROOT = 'https://raw.githubusercontent.com/Hitesh070/ISRO-Orbit-Watch/main/frontend/public/data';
+const PUBLIC_ROOT = 'https://raw.githubusercontent.com/Hitesh070/ISRO-Orbit-Watch/beta/frontend/public/data';
 
 function resolveInitialRoute(): AppRoute {
   const path = window.location.pathname;
@@ -24,16 +25,38 @@ function resolveInitialRoute(): AppRoute {
   return '/';
 }
 
+function inferVehicleFamily(obj: IsroObject): string {
+  if (obj.vehicleFamily && obj.vehicleFamily !== 'Other') return obj.vehicleFamily;
+  const n = obj.name.toUpperCase();
+  const r = obj.rocket.toUpperCase();
+  if (r.includes('LVM3') || r.includes('GSLV MK III') || n.includes('CHANDRAYAAN-3') || n.includes('CHANDRAYAAN-2') || n.includes('LVM3')) return 'LVM3';
+  if (r.includes('SSLV') || n.includes('EOS-07') || n.includes('EOS-08') || n.includes('AZADISAT') || n.includes('JANUS-1')) return 'SSLV';
+  if (r.includes('GSLV') || n.includes('INSAT') || n.includes('GSAT') || n.includes('NVS-') || n.includes('CMS-')) return 'GSLV';
+  if (r.includes('PSLV') || n.includes('CARTOSAT') || n.includes('RESOURCESAT') || n.includes('OCEANSAT') || n.includes('RISAT') || n.includes('EOS-') || n.includes('IRNSS') || n.includes('ADITYA') || n.includes('ASTROSAT') || n.includes('XPOSAT') || n.includes('SPADEX') || n.includes('SCATSAT') || n.includes('SARAL')) return 'PSLV';
+  return obj.vehicleFamily || 'Foreign / Other';
+}
+
+function enrichObject(obj: IsroObject): IsroObject {
+  const apsis = (obj.perigeeKm == null || obj.apogeeKm == null) ? computeApsisFromOmm(obj.omm) : null;
+  const vehicleFamily = inferVehicleFamily(obj);
+  return {
+    ...obj,
+    vehicleFamily,
+    perigeeKm: obj.perigeeKm ?? (apsis ? Math.round(apsis.perigeeKm) : null),
+    apogeeKm: obj.apogeeKm ?? (apsis ? Math.round(apsis.apogeeKm) : null),
+  };
+}
+
 async function fetchWithFallback<T>(filename: string): Promise<T | null> {
-  try {
-    const pub = await fetch(`${PUBLIC_ROOT}/${filename}?t=${Date.now()}`, { cache: 'no-store' });
-    if (pub.ok) return (await pub.json()) as T;
-  } catch {
-    // Fall back to local bundled data
-  }
   try {
     const loc = await fetch(`${BUNDLED_ROOT}/${filename}`, { cache: 'no-store' });
     if (loc.ok) return (await loc.json()) as T;
+  } catch {
+    // Fall back to public GitHub raw
+  }
+  try {
+    const pub = await fetch(`${PUBLIC_ROOT}/${filename}?t=${Date.now()}`, { cache: 'no-store' });
+    if (pub.ok) return (await pub.json()) as T;
   } catch {
     // Unavailable
   }
@@ -86,6 +109,9 @@ export default function App() {
     label: 'Bengaluru, KA',
   });
 
+  const [compareIds, setCompareIds] = useState<number[]>([]);
+  const [alertNoradIds, setAlertNoradIds] = useState<Set<number>>(() => new Set());
+  const [alertBanner, setAlertBanner] = useState<string | null>(null);
   const [workerFrame, setWorkerFrame] = useState<{ coords: Float32Array; ids: Int32Array }>({
     coords: new Float32Array(0),
     ids: new Int32Array(0),
@@ -116,7 +142,7 @@ export default function App() {
       if (!active) return;
 
       if (richObjs && richObjs.length > 0) {
-        setObjects(richObjs);
+        setObjects(richObjs.map(enrichObject));
         setMeta(richMeta);
         setRecap(richRecap);
         return;
@@ -125,7 +151,7 @@ export default function App() {
       // Bootstrap cleanly from existing catalog.json until refresh_isro_catalog.py runs
       const legacy = await fetchWithFallback<OmmRecord[]>('catalog.json');
       if (!active || !legacy) return;
-      const converted = legacy.map(convertLegacyOmmToIsroObject);
+      const converted = legacy.map(convertLegacyOmmToIsroObject).map(enrichObject);
       setObjects(converted);
       setMeta({
         source: 'CelesTrak India Active Catalog',
@@ -236,6 +262,74 @@ export default function App() {
     );
   }, [visibleInOrbit, satrecByNorad, observer, simTime]);
 
+  const overheadAll = useMemo(() => {
+    return computeOverheadObjects(
+      visibleInOrbit,
+      satrecByNorad,
+      { latitudeDeg: observer.lat, longitudeDeg: observer.lon, altitudeM: observer.altM, maskDeg: 0 },
+      simTime,
+    );
+  }, [visibleInOrbit, satrecByNorad, observer, simTime]);
+
+  const upcomingPasses = useMemo(() => {
+    if (!selectedObj?.inOrbit || !selectedObj.noradId) return [];
+    const satrec = satrecByNorad.get(selectedObj.noradId);
+    if (!satrec) return [];
+    return predictUpcomingPasses(
+      satrec,
+      { latitudeDeg: observer.lat, longitudeDeg: observer.lon, altitudeM: observer.altM, maskDeg: 10 },
+      simTime,
+      3,
+      72,
+    );
+  }, [selectedObj, satrecByNorad, observer, simTime]);
+
+  const compareEntries = useMemo(() => {
+    return compareIds
+      .map((id) => {
+        const obj = objectByNorad.get(id);
+        if (!obj) return null;
+        const satrec = satrecByNorad.get(id);
+        const pos = obj.omm && satrec ? calculatePosition(obj.omm, satrec, simTime) : null;
+        return { obj, pos };
+      })
+      .filter((x): x is { obj: IsroObject; pos: ReturnType<typeof calculatePosition> } => x !== null);
+  }, [compareIds, objectByNorad, satrecByNorad, simTime]);
+
+  const toggleCompare = (noradId: number) => {
+    setCompareIds((prev) => {
+      if (prev.includes(noradId)) return prev.filter((id) => id !== noradId);
+      if (prev.length >= 3) return [...prev.slice(1), noradId];
+      return [...prev, noradId];
+    });
+  };
+
+  const togglePassAlert = (noradId: number) => {
+    const obj = objectByNorad.get(noradId);
+    setAlertNoradIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(noradId)) {
+        next.delete(noradId);
+        setAlertBanner(null);
+      } else {
+        next.add(noradId);
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          void Notification.requestPermission();
+        }
+        setAlertBanner(`Pass alert active for ${obj?.name ?? noradId} over ${observer.label.split(',')[0]}.`);
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (alertNoradIds.size === 0) return;
+    const hit = overhead.find((item) => item.obj.noradId && alertNoradIds.has(item.obj.noradId));
+    if (hit) {
+      setAlertBanner(`${hit.obj.name} is overhead ${observer.label.split(',')[0]} at ${hit.elevationDeg.toFixed(0)}° el!`);
+    }
+  }, [overhead, alertNoradIds, observer.label]);
+
   const toggleSet = <T,>(setter: React.Dispatch<React.SetStateAction<Set<T>>>, item: T) => {
     setter((prev) => {
       const next = new Set(prev);
@@ -273,8 +367,27 @@ export default function App() {
 
       {route === '/' && subView === 'deepspace' && <DeepSpaceScene />}
 
-      {route === '/' && subView !== 'deepspace' && (
+      {route === '/' && subView === 'sky' && (
+        <SkyDomeView
+          observer={observer}
+          onObserverChange={setObserver}
+          overheadAll={overheadAll}
+          selectedNoradId={selectedNoradId}
+          onSelectObject={(obj) => {
+            if (obj.noradId) setSelectedNoradId(obj.noradId);
+          }}
+          simTime={simTime}
+        />
+      )}
+
+      {route === '/' && subView === 'earth' && (
         <main className="stage-3d">
+          {alertBanner && (
+            <div className="alert-toast" role="status">
+              <span>{alertBanner}</span>
+              <button onClick={() => setAlertBanner(null)} aria-label="Dismiss alert">×</button>
+            </div>
+          )}
           <Globe
             coords={workerFrame.coords}
             ids={workerFrame.ids}
@@ -285,7 +398,9 @@ export default function App() {
             colorMode={colorMode}
             displayOptions={displayOptions}
             simTime={simTime}
-            skyMode={subView === 'sky'}
+            skyMode={false}
+            observer={observer}
+            overhead={overhead}
             onSelect={(noradId) => setSelectedNoradId(noradId)}
           />
 
@@ -295,8 +410,14 @@ export default function App() {
             onQueryChange={setQuery}
             selectedObj={selectedObj}
             selectedPos={selectedPos}
+            upcomingPasses={upcomingPasses}
             favorites={favorites}
             onToggleFavorite={toggleFavorite}
+            alertNoradIds={alertNoradIds}
+            onTogglePassAlert={togglePassAlert}
+            compareEntries={compareEntries}
+            onToggleCompare={toggleCompare}
+            onClearCompare={() => setCompareIds([])}
             onSelectObject={(obj) => {
               if (obj.noradId) setSelectedNoradId(obj.noradId);
             }}

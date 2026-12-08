@@ -24,12 +24,19 @@ function registerAppFiles() {
     let requested;
     try { requested = decodeURIComponent(new URL(request.url).pathname); }
     catch { return new Response('Bad path', { status: 400 }); }
-    const target = path.resolve(root, `.${requested}`);
+    let target = path.resolve(root, `.${requested}`);
     if (target !== root && !target.startsWith(`${root}${path.sep}`)) return new Response('Forbidden', { status: 403 });
     let stat;
     try { stat = fs.statSync(target); }
-    catch { return new Response('Not found', { status: 404 }); }
-    if (!stat.isFile()) return new Response('Not found', { status: 404 });
+    catch { stat = null; }
+    if (!stat || !stat.isFile()) {
+      if (!path.extname(requested)) {
+        target = path.join(root, 'index.html');
+        try { stat = fs.statSync(target); } catch { return new Response('Not found', { status: 404 }); }
+      } else {
+        return new Response('Not found', { status: 404 });
+      }
+    }
     const headers = {
       'Content-Type': mime[path.extname(target)] || 'application/octet-stream',
       'Cache-Control': 'no-store',

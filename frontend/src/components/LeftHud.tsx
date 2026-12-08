@@ -1,8 +1,14 @@
-import { useMemo, useState } from 'react';
-import { ArrowUpRight, ChevronDown, ChevronUp, Crosshair, History, LocateFixed, Search, Sparkles, Star, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, Bell, BellRing, ChevronDown, ChevronUp, Crosshair, GitCompareArrows, History, LocateFixed, Search, Sparkles, Star, X } from 'lucide-react';
 import { INDIA_GROUND_STATIONS, pickMilestoneForDate, pickSatelliteOfTheDay } from '../isroData';
 import { missionProfile } from '../missionProfiles';
+import { computeDistanceKm, computeFootprintRadiusKm, type PassPrediction } from '../orbit';
 import type { IsroObject, OverheadObject, SatellitePosition } from '../types';
+
+interface CompareEntry {
+  obj: IsroObject;
+  pos: SatellitePosition | null;
+}
 
 interface Props {
   objects: IsroObject[];
@@ -10,8 +16,14 @@ interface Props {
   onQueryChange: (q: string) => void;
   selectedObj: IsroObject | null;
   selectedPos: SatellitePosition | null;
+  upcomingPasses: PassPrediction[];
   favorites: Set<string>;
   onToggleFavorite: (id: string) => void;
+  alertNoradIds: Set<number>;
+  onTogglePassAlert: (noradId: number) => void;
+  compareEntries: CompareEntry[];
+  onToggleCompare: (noradId: number) => void;
+  onClearCompare: () => void;
   onSelectObject: (obj: IsroObject) => void;
   onClearSelection: () => void;
   observer: { lat: number; lon: number; altM: number; label: string };
@@ -26,8 +38,14 @@ export default function LeftHud({
   onQueryChange,
   selectedObj,
   selectedPos,
+  upcomingPasses,
   favorites,
   onToggleFavorite,
+  alertNoradIds,
+  onTogglePassAlert,
+  compareEntries,
+  onToggleCompare,
+  onClearCompare,
   onSelectObject,
   onClearSelection,
   observer,
@@ -36,6 +54,12 @@ export default function LeftHud({
   simTime,
 }: Props) {
   const [aboveOpen, setAboveOpen] = useState(false);
+  const [geoStatus, setGeoStatus] = useState<string | null>(null);
+  const [imgHidden, setImgHidden] = useState(false);
+
+  useEffect(() => {
+    setImgHidden(false);
+  }, [selectedObj?.id]);
 
   const searchMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -50,16 +74,31 @@ export default function LeftHud({
   const profile = selectedObj ? missionProfile(selectedObj.name) : undefined;
 
   const requestGeo = () => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition((pos) => {
-      onObserverChange({
-        lat: Number(pos.coords.latitude.toFixed(4)),
-        lon: Number(pos.coords.longitude.toFixed(4)),
-        altM: Math.round(pos.coords.altitude ?? 100),
-        label: 'Current Location',
-      });
-    });
+    if (!navigator.geolocation) {
+      setGeoStatus('Geolocation unavailable in this browser.');
+      return;
+    }
+    setGeoStatus('Locating…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGeoStatus(null);
+        onObserverChange({
+          lat: Number(pos.coords.latitude.toFixed(4)),
+          lon: Number(pos.coords.longitude.toFixed(4)),
+          altM: Math.round(pos.coords.altitude ?? 100),
+          label: 'Current Location',
+        });
+      },
+      () => {
+        setGeoStatus('Location permission denied or unavailable.');
+      },
+      { timeout: 8000 },
+    );
   };
+
+  const footprintKm = selectedPos ? computeFootprintRadiusKm(selectedPos.altitudeKm, 10) : null;
+  const isComparing = selectedObj?.noradId ? compareEntries.some((c) => c.obj.noradId === selectedObj.noradId) : false;
+  const isAlertOn = selectedObj?.noradId ? alertNoradIds.has(selectedObj.noradId) : false;
 
   return (
     <aside className="left-hud">
@@ -110,6 +149,7 @@ export default function LeftHud({
               <button onClick={requestGeo} title="Use browser GPS"><LocateFixed size={11} /> GPS</button>
             </div>
             <div className="above-meta">Over {observer.label} ({observer.lat.toFixed(2)}°, {observer.lon.toFixed(2)}°)</div>
+            {geoStatus && <div className="geo-status">{geoStatus}</div>}
             <div className="above-list">
               {overhead.length === 0 ? (
                 <div className="above-empty">No tracked Indian spacecraft above 10° elevation right now.</div>
@@ -150,6 +190,24 @@ export default function LeftHud({
           <div className="inspector-head">
             <h2>{selectedObj.name}</h2>
             <div className="inspector-actions">
+              {selectedObj.noradId && (
+                <>
+                  <button
+                    onClick={() => onTogglePassAlert(selectedObj.noradId!)}
+                    title={isAlertOn ? 'Disable pass alert' : 'Notify on next pass'}
+                    className={isAlertOn ? 'alert-on' : ''}
+                  >
+                    {isAlertOn ? <BellRing size={14} /> : <Bell size={14} />}
+                  </button>
+                  <button
+                    onClick={() => onToggleCompare(selectedObj.noradId!)}
+                    title={isComparing ? 'Remove from comparison' : 'Pin to compare (up to 3)'}
+                    className={isComparing ? 'compare-on' : ''}
+                  >
+                    <GitCompareArrows size={14} />
+                  </button>
+                </>
+              )}
               <button
                 onClick={() => onToggleFavorite(selectedObj.id)}
                 title="Star spacecraft"
@@ -192,11 +250,58 @@ export default function LeftHud({
             {selectedPos && (
               <div><dt>Live Alt / Speed</dt><dd>{selectedPos.altitudeKm.toFixed(1)} km · {selectedPos.speedKmS.toFixed(2)} km/s</dd></div>
             )}
+            {footprintKm != null && footprintKm > 0 && (
+              <div><dt>10° Footprint</dt><dd>{Math.round(footprintKm).toLocaleString()} km radius</dd></div>
+            )}
           </dl>
 
-          {profile?.image && (
+          {selectedObj.inOrbit && (
+            <div className="passes-box">
+              <div className="passes-title">
+                <span>Next Passes · {observer.label.split(',')[0]}</span>
+                <small>≥10° el</small>
+              </div>
+              {upcomingPasses.length === 0 ? (
+                <div className="above-empty">No passes above 10° in next 72h{selectedObj.orbitClass === 'GEO' ? ' (GEO stationary relative to horizon)' : ''}.</div>
+              ) : (
+                <div className="passes-list">
+                  {upcomingPasses.slice(0, 3).map((p, idx) => (
+                    <div key={idx} className="pass-row">
+                      <span>{p.aos.toISOString().slice(5, 16).replace('T', ' ')} UTC</span>
+                      <strong>{p.maxElevationDeg.toFixed(0)}° max · {p.durationMin.toFixed(0)}m</strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {profile?.image && !imgHidden && (
             <div className="inspector-thumb">
-              <img src={profile.image} alt={selectedObj.name} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+              <img src={profile.image} alt={selectedObj.name} onError={() => setImgHidden(true)} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {compareEntries.length > 0 && (
+        <div className="hud-card compare-card">
+          <div className="compare-head">
+            <span><GitCompareArrows size={13} className="cyan-icon" /> Orbit Compare ({compareEntries.length}/3)</span>
+            <button onClick={onClearCompare} title="Clear comparison"><X size={13} /></button>
+          </div>
+          <div className="compare-grid">
+            {compareEntries.map(({ obj, pos }) => (
+              <button key={obj.id} className="compare-item" onClick={() => onSelectObject(obj)}>
+                <strong>{obj.name}</strong>
+                <small>{obj.orbitClass} · {pos ? `${pos.altitudeKm.toFixed(0)} km` : '—'} · {obj.inclinationDeg?.toFixed(1) ?? '—'}°</small>
+              </button>
+            ))}
+          </div>
+          {compareEntries.length >= 2 && compareEntries[0].pos && compareEntries[1].pos && (
+            <div className="compare-sep">
+              3D Separation ({compareEntries[0].obj.name} ↔ {compareEntries[1].obj.name}):{' '}
+              <strong>{Math.round(computeDistanceKm(compareEntries[0].pos, compareEntries[1].pos)).toLocaleString()} km</strong>
             </div>
           )}
         </div>

@@ -1,0 +1,11 @@
+node_modules
+frontend/node_modules
+frontend/dist
+release
+release-final
+__pycache__
+*.pyc
+scripts/.cache
+.vercel
+.env
+.env.*

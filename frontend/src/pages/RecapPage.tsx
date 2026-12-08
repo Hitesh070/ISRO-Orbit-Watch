@@ -107,7 +107,15 @@ export default function RecapPage({ recap, objects, onOpenIn3D }: Props) {
                   <strong>{l.name}</strong>
                   <small><CalendarClock size={11} /> {l.net ? new Date(l.net).toUTCString() : 'NET TBD'} · {l.padName}</small>
                   <p>{l.mission}</p>
-                  {l.url && <a href={l.url} target="_blank" rel="noreferrer">Mission link <ArrowUpRight size={12} /></a>}
+                  {l.url && (
+                    <a
+                      href={l.url.includes('format=json') ? `https://www.google.com/search?q=${encodeURIComponent(`${l.name} ISRO launch`)}` : l.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Mission info <ArrowUpRight size={12} />
+                    </a>
+                  )}
                 </div>
               ))}
             </div>

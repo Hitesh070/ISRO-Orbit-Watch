@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, SlidersHorizontal, X } from 'lucide-react';
 import type { ColorMode, DisplayOptions, ObjectKind, OrbitClass } from '../types';
 
 interface Props {
@@ -82,9 +82,20 @@ export default function RightHud({
   onDisplayOptionChange,
 }: Props) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <aside className="right-hud">
+    <>
+      <button
+        className="mobile-filter-toggle"
+        onClick={() => setMobileOpen((v) => !v)}
+        aria-expanded={mobileOpen}
+        aria-label="Toggle orbital filters"
+      >
+        {mobileOpen ? <X size={14} /> : <SlidersHorizontal size={14} />}
+        <span>{mobileOpen ? 'Close' : 'Filters'}</span>
+      </button>
+      <aside className={`right-hud ${mobileOpen ? 'mobile-open' : ''}`}>
       <div className="hud-card filter-card">
         <div className="hud-section-label">FILTER</div>
 
@@ -192,5 +203,6 @@ export default function RightHud({
         )}
       </div>
     </aside>
+    </>
   );
 }

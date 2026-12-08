@@ -12,9 +12,43 @@ import {
 import type { IsroObject, OmmRecord, OrbitClass, OverheadObject, SatellitePosition } from './types';
 
 export const EARTH_RADIUS_KM = 6378.137;
+const EARTH_MU_KM3_S2 = 398600.4418;
 
 export function altitudeToEarthRadii(altitudeKm: number): number {
   return 1 + altitudeKm / EARTH_RADIUS_KM;
+}
+
+export function computeApsisFromOmm(omm: OmmRecord | null): { perigeeKm: number; apogeeKm: number } | null {
+  if (!omm) return null;
+  const mm = Number(omm.MEAN_MOTION);
+  const ecc = Number(omm.ECCENTRICITY);
+  if (!Number.isFinite(mm) || mm <= 0 || !Number.isFinite(ecc) || ecc < 0 || ecc >= 1) return null;
+  const nRadPerSec = (mm * 2 * Math.PI) / 86400;
+  const semiMajorKm = Math.cbrt(EARTH_MU_KM3_S2 / (nRadPerSec * nRadPerSec));
+  const perigeeKm = semiMajorKm * (1 - ecc) - EARTH_RADIUS_KM;
+  const apogeeKm = semiMajorKm * (1 + ecc) - EARTH_RADIUS_KM;
+  if (!Number.isFinite(perigeeKm) || !Number.isFinite(apogeeKm)) return null;
+  return { perigeeKm: Math.max(0, perigeeKm), apogeeKm: Math.max(0, apogeeKm) };
+}
+
+export function computeFootprintRadiusKm(altitudeKm: number, minElevationDeg = 10): number {
+  if (!Number.isFinite(altitudeKm) || altitudeKm <= 0) return 0;
+  const r = EARTH_RADIUS_KM;
+  const el = degreesToRadians(minElevationDeg);
+  const centralAngle = Math.acos((r / (r + altitudeKm)) * Math.cos(el)) - el;
+  return Math.max(0, r * centralAngle);
+}
+
+export function computeDistanceKm(a: SatellitePosition, b: SatellitePosition): number {
+  const toVec = (p: SatellitePosition) => {
+    const lat = degreesToRadians(p.latitude);
+    const lon = degreesToRadians(p.longitude);
+    const rad = EARTH_RADIUS_KM + p.altitudeKm;
+    return [rad * Math.cos(lat) * Math.cos(lon), rad * Math.cos(lat) * Math.sin(lon), rad * Math.sin(lat)];
+  };
+  const va = toVec(a);
+  const vb = toVec(b);
+  return Math.hypot(va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]);
 }
 
 export function classifyOrbit(record: OmmRecord): OrbitClass {
@@ -59,6 +93,10 @@ export interface PassPrediction {
   aos: Date;
   los: Date;
   maxElevationDeg: number;
+  maxAzimuthDeg: number;
+  aosAzimuthDeg: number;
+  losAzimuthDeg: number;
+  durationMin: number;
 }
 
 export interface ObserverInput {
@@ -68,7 +106,7 @@ export interface ObserverInput {
   maskDeg: number;
 }
 
-function elevationAt(satrec: SatRec, observer: ObserverInput, time: Date): number | null {
+function lookAt(satrec: SatRec, observer: ObserverInput, time: Date): { elevationDeg: number; azimuthDeg: number } | null {
   const state = propagate(satrec, time);
   if (!state) return null;
   const observerGeodetic = {
@@ -77,7 +115,15 @@ function elevationAt(satrec: SatRec, observer: ObserverInput, time: Date): numbe
     height: observer.altitudeM / 1000,
   };
   const satelliteEcf = eciToEcf(state.position, gstime(time));
-  return ecfToLookAngles(observerGeodetic, satelliteEcf).elevation * (180 / Math.PI);
+  const look = ecfToLookAngles(observerGeodetic, satelliteEcf);
+  return {
+    elevationDeg: look.elevation * (180 / Math.PI),
+    azimuthDeg: ((look.azimuth * (180 / Math.PI)) + 360) % 360,
+  };
+}
+
+function elevationAt(satrec: SatRec, observer: ObserverInput, time: Date): number | null {
+  return lookAt(satrec, observer, time)?.elevationDeg ?? null;
 }
 
 function refineCrossing(satrec: SatRec, observer: ObserverInput, left: Date, right: Date, rising: boolean): Date {
@@ -93,39 +139,68 @@ function refineCrossing(satrec: SatRec, observer: ObserverInput, left: Date, rig
   return new Date(hi);
 }
 
+export function predictUpcomingPasses(
+  satrec: SatRec,
+  observer: ObserverInput,
+  startDate: Date,
+  count = 5,
+  hoursAhead = 72,
+): PassPrediction[] {
+  const passes: PassPrediction[] = [];
+  const stepMs = 30_000;
+  const endMs = startDate.getTime() + hoursAhead * 3_600_000;
+  let prevDate = startDate;
+  let prevLook = lookAt(satrec, observer, prevDate);
+  if (!prevLook) return passes;
+
+  let aos: Date | null = prevLook.elevationDeg >= observer.maskDeg ? startDate : null;
+  let aosAz = prevLook.azimuthDeg;
+  let maxEl = prevLook.elevationDeg;
+  let maxAz = prevLook.azimuthDeg;
+
+  for (let ms = startDate.getTime() + stepMs; ms <= endMs; ms += stepMs) {
+    const curDate = new Date(ms);
+    const curLook = lookAt(satrec, observer, curDate);
+    if (!curLook) continue;
+    if (aos === null && prevLook.elevationDeg < observer.maskDeg && curLook.elevationDeg >= observer.maskDeg) {
+      aos = refineCrossing(satrec, observer, prevDate, curDate, true);
+      aosAz = lookAt(satrec, observer, aos)?.azimuthDeg ?? curLook.azimuthDeg;
+      maxEl = curLook.elevationDeg;
+      maxAz = curLook.azimuthDeg;
+    } else if (aos !== null) {
+      if (curLook.elevationDeg > maxEl) {
+        maxEl = curLook.elevationDeg;
+        maxAz = curLook.azimuthDeg;
+      }
+      if (curLook.elevationDeg < observer.maskDeg) {
+        const los = refineCrossing(satrec, observer, prevDate, curDate, false);
+        const losAz = lookAt(satrec, observer, los)?.azimuthDeg ?? curLook.azimuthDeg;
+        passes.push({
+          aos,
+          los,
+          maxElevationDeg: maxEl,
+          maxAzimuthDeg: maxAz,
+          aosAzimuthDeg: aosAz,
+          losAzimuthDeg: losAz,
+          durationMin: Math.max(0.1, (los.getTime() - aos.getTime()) / 60_000),
+        });
+        if (passes.length >= count) return passes;
+        aos = null;
+      }
+    }
+    prevDate = curDate;
+    prevLook = curLook;
+  }
+  return passes;
+}
+
 export function predictNextPass(
   satrec: SatRec,
   observer: ObserverInput,
   startDate: Date,
   hoursAhead = 72,
 ): PassPrediction | null {
-  const stepMs = 30_000;
-  const endMs = startDate.getTime() + hoursAhead * 3_600_000;
-  let prevDate = startDate;
-  let prevEl = elevationAt(satrec, observer, prevDate);
-  if (prevEl === null) return null;
-
-  let aos: Date | null = prevEl >= observer.maskDeg ? startDate : null;
-  let maxEl = prevEl;
-
-  for (let ms = startDate.getTime() + stepMs; ms <= endMs; ms += stepMs) {
-    const curDate = new Date(ms);
-    const curEl = elevationAt(satrec, observer, curDate);
-    if (curEl === null) continue;
-    if (aos === null && prevEl < observer.maskDeg && curEl >= observer.maskDeg) {
-      aos = refineCrossing(satrec, observer, prevDate, curDate, true);
-      maxEl = curEl;
-    } else if (aos !== null) {
-      if (curEl > maxEl) maxEl = curEl;
-      if (curEl < observer.maskDeg) {
-        const los = refineCrossing(satrec, observer, prevDate, curDate, false);
-        return { aos, los, maxElevationDeg: maxEl };
-      }
-    }
-    prevDate = curDate;
-    prevEl = curEl;
-  }
-  return null;
+  return predictUpcomingPasses(satrec, observer, startDate, 1, hoursAhead)[0] ?? null;
 }
 
 export function predictOrbitTrack(satrec: SatRec, date: Date, periodMinutes: number): [number, number, number][] {
