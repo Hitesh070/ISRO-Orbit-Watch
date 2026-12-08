@@ -18,6 +18,7 @@ export interface OmmRecord {
   CLASSIFICATION_TYPE?: 'U' | 'C';
   ELEMENT_SET_NO?: number;
   REV_AT_EPOCH?: number;
+  LAUNCH_DATE?: string;
   [key: string]: string | number | undefined;
 }
 
@@ -31,6 +32,81 @@ export interface CatalogManifest {
   max_element_epoch_utc: string;
 }
 
+export type OrbitClass = 'LEO' | 'MEO' | 'GEO' | 'HEO';
+export type ObjectKind = 'PAY' | 'R/B' | 'DEB';
+export type ColorMode = 'orbit' | 'purpose' | 'vehicle' | 'decade';
+export type AppRoute = '/' | '/dashboard' | '/recap' | '/sats';
+export type SubView = 'earth' | 'deepspace' | 'sky';
+
+export interface IsroObject {
+  id: string;
+  noradId: number | null;
+  cosparId: string | null;
+  name: string;
+  owner: string;
+  objectType: ObjectKind;
+  purpose: string;
+  orbitClass: OrbitClass;
+  rocket: string;
+  vehicleFamily: string;
+  launchSite: string;
+  launchDate: string | null;
+  decayDate: string | null;
+  status: string;
+  inOrbit: boolean;
+  massKg: number | null;
+  size: string | null;
+  spanM: number | null;
+  perigeeKm: number | null;
+  apogeeKm: number | null;
+  inclinationDeg: number | null;
+  periodMin: number | null;
+  omm: OmmRecord | null;
+}
+
+export interface IsroMeta {
+  source: string;
+  fetch_time_utc: string;
+  in_orbit: number;
+  payloads_in_orbit: number;
+  launched_to_date: number;
+  total_mass_in_orbit_kg: number;
+}
+
+export interface RecapEntry {
+  id: string;
+  noradId: number | null;
+  name: string;
+  objectType: string;
+  purpose?: string;
+  rocket: string;
+  launchDate: string | null;
+  decayDate?: string | null;
+  orbitClass?: string;
+  status: string;
+}
+
+export interface UpcomingLaunch {
+  id: string;
+  name: string;
+  net: string;
+  status: string;
+  provider: string;
+  rocket: string;
+  mission: string;
+  orbit: string;
+  padName: string;
+  location: string;
+  url: string;
+}
+
+export interface IsroRecap {
+  fetch_time_utc: string;
+  recentLaunches: RecapEntry[];
+  recentDecays: RecapEntry[];
+  upcomingLaunches: UpcomingLaunch[];
+}
+
 export interface SatellitePosition {
   record: OmmRecord;
   latitude: number;
@@ -39,4 +115,19 @@ export interface SatellitePosition {
   speedKmS: number;
   ageHours: number;
   staleElements: boolean;
+}
+
+export interface OverheadObject {
+  obj: IsroObject;
+  elevationDeg: number;
+  azimuthDeg: number;
+  rangeKm: number;
+  altitudeKm: number;
+}
+
+export interface DisplayOptions {
+  showOrbitLines: boolean;
+  showSunMoon: boolean;
+  showStations: boolean;
+  showNightLights: boolean;
 }
