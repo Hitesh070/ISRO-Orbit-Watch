@@ -5,7 +5,11 @@ release/
 release-final/
 __pycache__/
 *.pyc
+scripts/.cache/
 *.tsbuildinfo
 .env
 .env.*
 !.env.example
+
+.vercel
+.env*

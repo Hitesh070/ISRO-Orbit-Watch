@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import sys
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -22,6 +24,8 @@ from sgp4.omm import initialize
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "frontend" / "public" / "data"
 CATALOG_PATH = DATA_DIR / "catalog.json"
+CACHE_DIR = ROOT / "scripts" / ".cache"
+GP_CACHE_PATH = CACHE_DIR / "gp-active.json"
 META_PATH = DATA_DIR / "meta.json"
 SATCAT_PATH = DATA_DIR / "satcat-india.json"
 GP_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json"
@@ -65,10 +69,23 @@ def atomic_json(path: Path, value: Any) -> None:
             os.unlink(temporary)
 
 
-def fetch_json(client: httpx.Client, url: str) -> Any:
-    response = client.get(url)
-    response.raise_for_status()
-    return response.json()
+def fetch_json(client: httpx.Client, url: str, attempts: int = 3) -> Any:
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            response = client.get(url)
+            response.raise_for_status()
+            return response.json()
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            last_error = exc
+        except httpx.HTTPStatusError as exc:
+            last_error = exc
+            if exc.response.status_code not in {403, 429, 500, 502, 503, 504}:
+                raise
+        if attempt < attempts:
+            time.sleep(2 ** attempt)
+    assert last_error is not None
+    raise last_error
 
 
 def is_valid_gp(record: dict[str, Any], now: datetime) -> bool:
@@ -128,39 +145,46 @@ def main() -> int:
     old_satcat = read_json(SATCAT_PATH, {})
     if not isinstance(old_catalog, list):
         old_catalog = []
-    with httpx.Client(timeout=45, headers={"User-Agent": "ISRO-Orbit-Watch/1.0 (public data client)"}) as client:
-        satcat = old_satcat.get("records", {}) if isinstance(old_satcat, dict) else {}
-        satcat_time = parse_time(old_satcat.get("fetch_time_utc")) if isinstance(old_satcat, dict) else None
-        if not satcat_time or now - satcat_time >= SATCAT_INTERVAL:
-            satcat_records, satcat_time_text = fetch_satcat(client, now)
-            satcat = {str(key): value for key, value in satcat_records.items()}
-            atomic_json(SATCAT_PATH, {"fetch_time_utc": satcat_time_text, "records": satcat})
-            satcat_time = parse_time(satcat_time_text)
-        else:
-            satcat_time_text = satcat_time.isoformat(timespec="seconds").replace("+00:00", "Z")
+    try:
+        with httpx.Client(timeout=45, headers={"User-Agent": "ISRO-Orbit-Watch/1.0 (public data client)"}) as client:
+            satcat = old_satcat.get("records", {}) if isinstance(old_satcat, dict) else {}
+            satcat_time = parse_time(old_satcat.get("fetch_time_utc")) if isinstance(old_satcat, dict) else None
+            if not satcat_time or now - satcat_time >= SATCAT_INTERVAL:
+                satcat_records, satcat_time_text = fetch_satcat(client, now)
+                satcat = {str(key): value for key, value in satcat_records.items()}
+                atomic_json(SATCAT_PATH, {"fetch_time_utc": satcat_time_text, "records": satcat})
+                satcat_time = parse_time(satcat_time_text)
+            else:
+                satcat_time_text = satcat_time.isoformat(timespec="seconds").replace("+00:00", "Z")
 
-        last_gp_time = parse_time(old_meta.get("fetch_time_utc")) if isinstance(old_meta, dict) else None
-        if last_gp_time and now - last_gp_time < GP_INTERVAL:
-            print(f"GP refresh skipped: last successful fetch was {old_meta['fetch_time_utc']}")
+            last_gp_time = parse_time(old_meta.get("fetch_time_utc")) if isinstance(old_meta, dict) else None
+            if last_gp_time and now - last_gp_time < GP_INTERVAL:
+                print(f"GP refresh skipped: last successful fetch was {old_meta['fetch_time_utc']}")
+                return 0
+            gp_records = fetch_json(client, GP_URL)
+            if not isinstance(gp_records, list):
+                raise ValueError("GP/OMM response was not a record list")
+            atomic_json(GP_CACHE_PATH, {"fetch_time_utc": now.isoformat(timespec="seconds").replace("+00:00", "Z"), "records": gp_records})
+            selected: dict[int, dict[str, Any]] = {}
+            for record in gp_records:
+                try:
+                    norad = int(record["NORAD_CAT_ID"])
+                except (KeyError, ValueError, TypeError):
+                    continue
+                owner_record = satcat.get(str(norad))
+                if not owner_record or owner_record.get("OBJECT_TYPE") != "PAY":
+                    continue
+                if not is_valid_gp(record, now):
+                    continue
+                merged = {**record, **owner_record, "NORAD_CAT_ID": norad}
+                selected[norad] = merged
+            if not selected:
+                raise ValueError("No GP records passed ownership and SGP4 propagation validation; previous catalog preserved")
+    except (httpx.HTTPError, ValueError) as exc:
+        if old_catalog:
+            print(f"[WARN] CelesTrak refresh skipped; preserving {len(old_catalog)} existing records: {exc}", file=sys.stderr)
             return 0
-        gp_records = fetch_json(client, GP_URL)
-        if not isinstance(gp_records, list):
-            raise ValueError("GP/OMM response was not a record list")
-        selected: dict[int, dict[str, Any]] = {}
-        for record in gp_records:
-            try:
-                norad = int(record["NORAD_CAT_ID"])
-            except (KeyError, ValueError, TypeError):
-                continue
-            owner_record = satcat.get(str(norad))
-            if not owner_record or owner_record.get("OBJECT_TYPE") != "PAY":
-                continue
-            if not is_valid_gp(record, now):
-                continue
-            merged = {**record, **owner_record, "NORAD_CAT_ID": norad}
-            selected[norad] = merged
-        if not selected:
-            raise ValueError("No GP records passed ownership and SGP4 propagation validation; previous catalog preserved")
+        raise
 
     epochs = [parse_time(record["EPOCH"]) for record in selected.values()]
     epoch_values = [epoch for epoch in epochs if epoch is not None]

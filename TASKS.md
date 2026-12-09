@@ -1,0 +1,24 @@
+# ISRO Orbit Watch — Task Tracker
+
+- [x] **M1: Requirements & Architecture**
+  - [x] Inspect existing workspace, orbital engine, UI components, and workflows
+  - [x] Create `PROJECT_PLAN.md` and `TASKS.md`
+  - [x] Create `docs/SRS.md` and `docs/ARCHITECTURE.md`
+- [x] **M2: Serverless API & Security**
+  - [x] Implement `/api/health.ts`
+  - [x] Implement `/api/satellites.ts` (filter by orbit, purpose, status, query, pagination)
+  - [x] Implement `/api/passes.ts` (SGP4 pass prediction for `noradId`, `lat`, `lon`, `altM`, `hours`)
+  - [x] Add `.env.example` and security headers in `vercel.json`
+- [x] **M3: Conjunction Analyzer, Smooth Animation & Image Reliability**
+  - [x] Smooth `requestAnimationFrame` playback for `10x`–`3600x` speeds
+  - [x] Add `findCloseApproaches` in `frontend/src/orbit.ts` and Conjunction panel in `LeftHud.tsx`
+  - [x] Eliminate ORB-blocked external `isro.gov.in` image requests
+- [x] **M4: Automated Testing & CI/CD**
+  - [x] Install `vitest` in `frontend` and add `npm test` script
+  - [x] Write unit & integration tests for `orbit.ts` and `api/*.ts`
+  - [x] Create `.github/workflows/ci.yml` and update `.github/workflows/refresh-data.yml`
+- [x] **M5: Documentation & Final Verification**
+  - [x] Write `docs/API_DOCUMENTATION.md`, `docs/SECURITY.md`, `docs/DEPLOYMENT.md`, `docs/TESTING_REPORT.md`, `CHANGELOG.md`
+  - [x] Update `README.md`
+  - [x] Run `npm run check:orbit`, `npm test`, `npm run build:web`, and live browser verification
+  - [x] Commit & push to `origin/beta` and deploy to Vercel production
