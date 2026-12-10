@@ -1,6 +1,6 @@
 # API Documentation — ISRO Orbit Watch
 
-All API endpoints are served as stateless Vercel Serverless Functions under `/api/*` with `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin`.
+All API endpoints are served as stateless Vercel Serverless Functions (ESM via `api/package.json`) under `/api/*` with `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin`.
 
 ---
 
@@ -12,9 +12,9 @@ Returns service status and catalog counts.
 {
   "status": "ok",
   "service": "isro-orbit-watch",
-  "timestampUtc": "2026-12-08T16:00:00.000Z",
-  "catalogCount": 158,
-  "inOrbitCount": 77
+  "timestampUtc": "2026-12-10T09:09:56.337Z",
+  "catalogCount": 822,
+  "inOrbitCount": 206
 }
 ```
 

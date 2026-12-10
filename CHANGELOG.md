@@ -1,5 +1,11 @@
 # Changelog — ISRO Orbit Watch
 
+## [1.1.1] - 2026-12-10
+### Fixed
+- Added `api/package.json` (`{"type": "module"}`) and `.js` relative imports so `satellite.js` 7.2.0 ESM exports resolve cleanly in Vercel's Node 26 serverless runtime (`/api/passes`).
+- Updated `orbit.test.ts` to validate dynamic in-orbit counts (`>= 77`) after automated GCAT + CelesTrak catalog refreshes (`206` in-orbit / `822` total).
+- Resolved critical `cross-spawn` and high `minimatch` dev-dependency advisories via `npm audit fix`.
+
 ## [1.1.0] - 2026-12-08
 ### Added
 - Polar Sky Dome radar (`Sky` subview) with station presets, hover readout pill, and proximity-spaced labels.

@@ -21,4 +21,5 @@
   - [x] Write `docs/API_DOCUMENTATION.md`, `docs/SECURITY.md`, `docs/DEPLOYMENT.md`, `docs/TESTING_REPORT.md`, `CHANGELOG.md`
   - [x] Update `README.md`
   - [x] Run `npm run check:orbit`, `npm test`, `npm run build:web`, and live browser verification
-  - [x] Commit & push to `origin/beta` and deploy to Vercel production
+  - [x] Fix `/api/passes` ESM runtime on Vercel (`api/package.json`) and verify all 3 live API endpoints
+  - [x] Commit & push to `origin/beta` and `origin/main`, and deploy to Vercel production
