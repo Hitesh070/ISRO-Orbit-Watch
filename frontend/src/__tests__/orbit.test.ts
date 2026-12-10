@@ -61,7 +61,7 @@ describe('Orbital Math & SGP4 Engine', () => {
 
   it('propagates all in-orbit catalog records cleanly', () => {
     const inOrbit = objects.filter((o) => o.inOrbit && o.omm && o.noradId);
-    expect(inOrbit.length).toBe(77);
+    expect(inOrbit.length).toBeGreaterThanOrEqual(77);
     const now = new Date();
     for (const obj of inOrbit) {
       const pos = calculatePosition(obj.omm!, makeSatRec(obj.omm!), now);

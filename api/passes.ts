@@ -7,7 +7,7 @@ import {
   propagate,
   type OMMJsonObject,
 } from 'satellite.js';
-import { loadCatalog, setSecurityHeaders, type ApiRequest, type ApiResponse } from './health';
+import { loadCatalog, setSecurityHeaders, type ApiRequest, type ApiResponse } from './health.js';
 
 function firstParam(val: string | string[] | undefined): string | undefined {
   return Array.isArray(val) ? val[0] : val;

@@ -1,4 +1,4 @@
-import { loadCatalog, setSecurityHeaders, type ApiRequest, type ApiResponse } from './health';
+import { loadCatalog, setSecurityHeaders, type ApiRequest, type ApiResponse } from './health.js';
 
 const VALID_ORBITS = new Set(['LEO', 'MEO', 'GEO', 'HEO']);
 
